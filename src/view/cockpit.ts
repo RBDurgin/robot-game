@@ -1,6 +1,6 @@
 import { Camera, Color3, DynamicTexture, Mesh, MeshBuilder, Scene, StandardMaterial, TransformNode } from "../babylon";
 import { LIGHTS } from "../data/lights";
-import { blipColor, RADAR_RANGE, sectionColor, type HudState } from "./hud/hud";
+import { blipColor, sectionColor, type HudState } from "./hud/hud";
 import type { PartMaterials } from "./parts/proceduralParts";
 
 /** Drawn after the world with the depth buffer cleared, so terrain and mechs never poke through. */
@@ -241,7 +241,7 @@ export class Cockpit {
     c.moveTo(cx, cy - r);
     c.lineTo(cx, cy + r);
     c.stroke();
-    const range = RADAR_RANGE;
+    const range = state.radarRange;
     for (const b of state.radar) {
       const d = Math.hypot(b.x, b.z);
       const k = (Math.min(d, range) / range) * r / Math.max(d, 0.001);

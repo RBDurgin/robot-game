@@ -2,6 +2,8 @@ import { AdvancedDynamicTexture, Control, Ellipse, Rectangle, StackPanel, TextBl
 import type { Scene, TransformNode } from "../../babylon";
 import type { SectionId } from "../../data/frames";
 import { HUD_PALETTES, type HudColors, type HudPalette } from "../../data/hudColors";
+import { VISIBILITY } from "../../data/visibility";
+import type { Exposure, ExposureSource } from "../../sim/visibility";
 
 /** The colours in use (a saved setting); the cockpit's screens read them too. */
 let palette: HudPalette = HUD_PALETTES.standard;
@@ -80,7 +82,6 @@ export interface RadarBlip {
   kind: BlipKind;
 }
 
-export const RADAR_RANGE = 260;
 /** Larger text scales the HUD down to this layout height and no further. */
 const HUD_MIN_HEIGHT = 540;
 /** Height of one line of the info panel, in pixels. */
@@ -119,7 +120,13 @@ export interface HudState {
   /** Lines shown above the radar (weapons, scrap, prompts). */
   info: string;
   radar: RadarBlip[];
+  /** Metres from the centre of the radar to its rim. */
+  radarRange: number;
+  /** How much the player stands out to other pilots, and what gives them away most. */
+  exposure: Exposure;
 }
+
+const EXPOSED_BY: Record<ExposureSource, string> = { lamps: "LIGHTS", firing: "FIRING", thrust: "JETS", heat: "HEAT" };
 
 const SECTION_LABELS: [SectionId, string][] = [
   ["torso", "TORSO"],
@@ -158,6 +165,7 @@ export class Hud {
   private readonly message: TextBlock;
   private readonly comms: TextBlock;
   private readonly info: TextBlock;
+  private readonly exposed: TextBlock;
   private readonly damageVeil: Rectangle;
   private readonly markers = new Map<TransformNode, Rectangle>();
   private readonly radar: Ellipse;
@@ -216,6 +224,16 @@ export class Hud {
     this.heatAlert.isHitTestVisible = false;
     this.heatAlert.isVisible = false;
     this.ui.addControl(this.heatAlert);
+
+    // Under that, smaller: other pilots can see the player from further off, and why.
+    this.exposed = text("exposed", 12, "#ffd27a");
+    this.exposed.top = "86px";
+    this.exposed.height = "18px";
+    this.exposed.outlineWidth = 3;
+    this.exposed.outlineColor = "#000000";
+    this.exposed.isHitTestVisible = false;
+    this.exposed.isVisible = false;
+    this.ui.addControl(this.exposed);
 
     // Top centre: compass, objective, transient message, target panel.
     const top = new StackPanel("top");
@@ -339,6 +357,12 @@ export class Hud {
     if (m) m.background = color;
   }
 
+  /** Hide a mech's marker while it is out of the radar's reach in a storm. */
+  showMarker(node: TransformNode, visible: boolean): void {
+    const m = this.markers.get(node);
+    if (m) m.isVisible = visible;
+  }
+
   removeMarker(node: TransformNode): void {
     const m = this.markers.get(node);
     if (m) {
@@ -348,7 +372,7 @@ export class Hud {
     }
   }
 
-  private updateRadar(contacts: RadarBlip[]): void {
+  private updateRadar(contacts: RadarBlip[], range: number): void {
     while (this.blips.length < contacts.length) {
       const blip = new Ellipse("blip");
       blip.thickness = 0;
@@ -361,14 +385,14 @@ export class Hud {
       if (!c) return;
       // Contacts beyond radar range sit on the rim, so you still get their direction.
       const d = Math.hypot(c.x, c.z);
-      const k = (Math.min(d, RADAR_RANGE) / RADAR_RANGE) * RADAR_RADIUS / Math.max(d, 0.001);
+      const k = (Math.min(d, range) / range) * RADAR_RADIUS / Math.max(d, 0.001);
       const size = c.kind === "base" || c.kind === "outpost" ? 9 : 6;
       blip.width = `${size}px`;
       blip.height = `${size}px`;
       blip.left = `${c.x * k}px`;
       blip.top = `${-c.z * k}px`;
       blip.background = blipColor(c.kind);
-      blip.alpha = d > RADAR_RANGE ? 0.55 : 1;
+      blip.alpha = d > range ? 0.55 : 1;
     });
   }
 
@@ -397,6 +421,9 @@ export class Hud {
       this.heatAlert.color = "#ffa630";
       this.heatAlert.alpha = 1;
     }
+    const { total, source } = state.exposure;
+    this.exposed.isVisible = source !== null && total > VISIBILITY.hudAbove;
+    if (source) this.exposed.text = `EXPOSED: ${EXPOSED_BY[source]}`;
     for (const c of this.cockpitHides) c.isVisible = !state.cockpit;
 
     for (const [id, label] of SECTION_LABELS) {
@@ -438,7 +465,7 @@ export class Hud {
     this.infoPanel.isVisible = state.info !== "";
     this.infoPanel.height = `${state.info.split("\n").length * INFO_LINE + 12}px`;
 
-    this.updateRadar(state.radar);
+    this.updateRadar(state.radar, state.radarRange);
 
     this.targetPanel.isVisible = state.target !== null;
     if (state.target) this.targetBar.set(state.target.health, false, state.target.name.toUpperCase(), palette.hostile);

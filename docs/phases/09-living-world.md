@@ -98,6 +98,19 @@ makes the open world worth roaming.
   `storm`, `clear`, a strength) holds the weather at the player; `world.setWeather(...)` does
   the same, and `setWeather(null)` gives it back to the fronts. `startGame` holds it clear.
 
+- Step 4 (visibility). `src/sim/visibility.ts`, tuned in `src/data/visibility.ts`. `sightScale`
+  multiplies a pilot's `detectRange` and `loseRange`: half at night, half in a full storm, never
+  below 0.35. What gives a mech away (`exposureOf`: lamps after dark, a recent shot, jets or a
+  dash, high heat) adds to it, up to 1.25; a storm dulls that too. The weather is taken halfway
+  between the two mechs. The rules are the same between AI factions, whose lamps are on at
+  night, so they still find each other. In a fight a pilot now loses a target beyond its scaled
+  `loseRange` even in plain view (before, only behind cover), but never one within its own
+  fighting range. Being shot, squad alarms and mission alerts work at any distance, as before.
+  The radar's range falls from 260 m to 130 m in a full storm, and mechs beyond it are hidden
+  once the storm is strong enough to be named; bases, sites and salvage stay on the rim. Under
+  the crosshair the HUD says "EXPOSED" and what gives the player away most. The marker drawn
+  over each mech in the view is hidden by the same rule as its blip (`World.onRadar`).
+
 ## Out of scope
 
 Seasons, temperature affecting heat, a thermal vision mode, real lights on every mech.
@@ -133,7 +146,7 @@ Seasons, temperature affecting heat, a thermal vision mode, real lights on every
 - [x] Sky clock, lights, fog tint, sky dome
 - [x] Night: headlights and lamps
 - [x] Storm fronts
-- [ ] Visibility rules
+- [x] Visibility rules
 - [ ] Convoys
 - [ ] Supply drops
 - [ ] Mission hooks
