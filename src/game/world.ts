@@ -41,8 +41,9 @@ import { biomeWeights, heightAt, regionAt, type Site, type WorldModel } from "..
 import { buildWorldModel } from "../sim/worldgen";
 import { darkness, lampsWanted, parseTime, skipTo, skyAt, timeOfDay, type SkyState } from "../sim/sky";
 import { LIGHTS } from "../data/lights";
+import { radarRange, radarShows, sightScale } from "../sim/visibility";
 import { WEATHER } from "../data/weather";
-import { CLEAR, forceWeather, frontsAt, parseWeather, weatherAt, weatherFog, weatherLight, weatherName, type ForcedWeather, type Front, type WeatherSample } from "../sim/weather";
+import { CLEAR, forceWeather, frontsAt, parseWeather, stormAt, weatherAt, weatherFog, weatherLight, weatherName, type ForcedWeather, type Front, type WeatherSample } from "../sim/weather";
 import { WeatherEffects } from "../view/weather";
 import { Sfx } from "../view/audio";
 import { Effects } from "../view/effects";
@@ -1829,6 +1830,8 @@ export class World {
     if (!this.skyPaused) this.save.sky.seconds += dt;
     perfEnd("step.world", t);
     t = perfStart();
+    const lamps = lampsWanted(this.sky);
+    for (const mech of this.mechs) mech.lights = mech === this.player ? this.headlightsOn : lamps;
     if (this.player.alive) {
       const ray = this.cameraRig.aimRay(this.input.yaw, this.input.pitch);
       const hit = this.combat.trace(ray.origin, ray.direction, 600, this.player);
@@ -1886,7 +1889,7 @@ export class World {
       const waitFor = this.records.get(mech)?.mission?.waitFor;
       mech.brain.hold = waitFor !== undefined && (!this.player.alive || Vector3.Distance(mech.feet, this.player.feet) > waitFor);
       const weaponsFree = mech.brain.target !== this.player || this.attackers.has(mech);
-      const intent = mech.brain.think(mech, this.mechs, this.scene, this.tick, dt, this.rng, weaponsFree, this.hostileRule);
+      const intent = mech.brain.think(mech, this.mechs, this.scene, this.tick, dt, this.rng, weaponsFree, this.hostileRule, this.sightRule);
       if (before === "patrol" && mech.brain.state.mode !== "patrol") this.raiseAlarm(mech);
       mech.step(intent, dt);
       this.groundFeedback(mech);
@@ -1913,12 +1916,25 @@ export class World {
 
   private readonly hostileRule = (a: MechEntity, b: MechEntity): boolean => this.hostile(a, b);
 
+  /** How well one mech sees another: the dark, the storm halfway between them, and what gives the other away. */
+  private readonly sightRule = (from: MechEntity, to: MechEntity): number => {
+    const storm = this.weatherForced?.storm ?? stormAt(this.fronts, (from.feet.x + to.feet.x) / 2, (from.feet.z + to.feet.z) / 2);
+    const dark = darkness(this.sky);
+    return sightScale(dark, storm, to.exposure(dark).total);
+  };
+
   // --- Presentation ---
 
   private sectionFractions(): Record<SectionId, number> {
     const out = {} as Record<SectionId, number>;
     for (const id of SECTION_IDS) out[id] = sectionFraction(this.player.health.sections[id]);
     return out;
+  }
+
+  /** Whether the player's radar picks a mech up: a storm hides distant ones, blip and marker alike. */
+  private onRadar(mech: MechEntity): boolean {
+    const p = this.player.feet;
+    return radarShows(Math.hypot(mech.feet.x - p.x, mech.feet.z - p.z), this.weather.storm);
   }
 
   private radarBlips(): RadarBlip[] {
@@ -1942,6 +1958,7 @@ export class World {
     }
     for (const pos of this.salvage.positions) blips.push(rel(pos.x, pos.z, "salvage"));
     for (const mech of this.others) {
+      if (!this.onRadar(mech)) continue;
       const attitude = this.attitudeOfMech(mech);
       blips.push(rel(mech.feet.x, mech.feet.z, attitude === "hostile" ? "enemy" : attitude));
     }
@@ -2017,9 +2034,7 @@ export class World {
     this.updateSky();
     this.updateFog(playing ? frameDt : 0);
     let t = perfStart();
-    const lamps = lampsWanted(this.sky);
     for (const mech of this.mechs) {
-      mech.lights = mech === this.player ? this.headlightsOn : lamps;
       mech.renderUpdate(playing ? alpha : 1, playing ? frameDt : 0);
       if (playing && mech.alive && mech.visual.thrust > 0.05) for (const at of mech.visual.jetPoints()) this.effects.particles.exhaust(at, mech.visual.thrust);
     }
@@ -2086,7 +2101,10 @@ export class World {
       damageFlash: this.damageFlash,
       info: this.infoText(),
       radar: this.radarBlips(),
+      radarRange: radarRange(this.weather.storm),
+      exposure: this.player.alive ? this.player.exposure(darkness(this.sky)) : { total: 0, source: null },
     };
+    for (const mech of this.others) this.hud.showMarker(mech.visual.markerNode, this.onRadar(mech));
     this.hud.update(hudState);
     this.cockpit.setVisible(this.cameraRig.mode === "cockpit" && !this.cameraRig.showcase && this.player.alive);
     this.cockpit.setGlow(darkness(this.sky));

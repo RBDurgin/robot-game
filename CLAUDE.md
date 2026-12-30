@@ -176,6 +176,10 @@ Key seams:
   holds it at a clear noon; pass `{ sky: false }` to let the clock and the weather run, and use
   `world.setTime` and `world.setWeather` to change them.
   Weather and night may only bring the fog in closer, never push it out past a biome's own.
+- How far an AI pilot sees depends on light, weather and what the target is doing
+  (`src/sim/visibility.ts`, tuned in `src/data/visibility.ts`): `detectRange` and `loseRange` are
+  their values at a clear noon against a quiet target. Tests that depend on being seen, or not,
+  must fix the time and weather, and allow for lamps, firing, jets and heat.
 - Storm fronts are a pure function of the world seed and `save.sky.seconds` (`src/sim/weather.ts`),
   so they are not saved; a mission's skipped hours (`offset`) move the sun but not the weather.
 - The player's headlights are a spot light that always exists (intensity 0 when off). Do not

@@ -5,7 +5,10 @@ export type AiMode = "patrol" | "engage" | "retreat";
 
 export interface AiConfig {
   detectRange: number;
-  /** Give up the chase beyond this distance once the target has been out of sight for a while. */
+  /**
+   * A pilot in a fight sees no further than this, and gives up the chase once the target has
+   * been out of sight beyond it for a while. Like `detectRange`, it is scaled by `AiView.sight`.
+   */
   loseRange: number;
   /** Preferred fighting band. */
   minRange: number;
@@ -103,6 +106,8 @@ export interface AiView {
   energyFrac: number;
   /** Nearest hostile, or null if none is alive. */
   target: { center: Vec3; vel: Vec3; visible: boolean } | null;
+  /** How well the target can be seen (`sightScale`): multiplies the sight ranges. 1 if left out. */
+  sight?: number;
   /** False while other pilots hold the attack slots: hold fire and hang back. */
   weaponsFree: boolean;
   /** True if static geometry is close in front of the legs. */
@@ -173,9 +178,15 @@ export function thinkAi(ai: AiState, view: AiView, cfg: AiConfig, dt: number, rn
   const target = view.passive ? null : view.target;
   const targetDist = target ? Math.hypot(target.center.x - view.eye.x, target.center.y - view.eye.y, target.center.z - view.eye.z) : Infinity;
 
+  const sight = view.sight ?? 1;
+  // However dark it is, a pilot in a fight can see as far as it likes to fight from.
+  const chaseRange = Math.max(cfg.loseRange * sight, cfg.maxRange);
+  /** In a fight: in plain sight, and not lost in the dark or the weather. */
+  const seen = target !== null && target.visible && targetDist < chaseRange;
+
   // --- Mode transitions ---
   if (ai.mode === "patrol") {
-    const spotted = target !== null && target.visible && targetDist < cfg.detectRange;
+    const spotted = target !== null && target.visible && targetDist < cfg.detectRange * sight;
     // A wingman does not wait to see the enemy itself once its leader is under attack.
     const called = ai.alerted || (view.follow != null && view.leaderThreatened === true);
     if (target && (spotted || called)) {
@@ -195,13 +206,13 @@ export function thinkAi(ai: AiState, view: AiView, cfg: AiConfig, dt: number, rn
     ai.mode = "patrol";
     ai.alerted = false;
   } else if (ai.mode === "engage") {
-    if (target.visible) {
+    if (seen) {
       ai.unseenTimer = 0;
       ai.lastSeen = target.center;
     } else {
       ai.unseenTimer += dt;
     }
-    if (ai.unseenTimer > 10 && targetDist > cfg.loseRange) {
+    if (ai.unseenTimer > 10 && targetDist > chaseRange) {
       ai.mode = "patrol";
       ai.alerted = false;
       ai.reactionTimer = 0;
@@ -245,7 +256,7 @@ export function thinkAi(ai: AiState, view: AiView, cfg: AiConfig, dt: number, rn
       ai.jitterYaw = (rng() * 2 - 1) * cfg.aimJitter;
       ai.jitterPitch = (rng() * 2 - 1) * cfg.aimJitter * 0.6;
     }
-    const focus = target.visible ? target.center : (ai.lastSeen ?? target.center);
+    const focus = seen ? target.center : (ai.lastSeen ?? target.center);
     aimAt(intent, view.eye, focus, ai.jitterYaw, ai.jitterPitch);
 
     ai.strafeTimer -= dt;
@@ -264,9 +275,9 @@ export function thinkAi(ai: AiState, view: AiView, cfg: AiConfig, dt: number, rn
       // Pilots waiting for an attack slot circle at the outer edge of the fighting band.
       const near = view.weaponsFree ? cfg.minRange : cfg.maxRange;
       const far = view.weaponsFree ? cfg.maxRange : cfg.maxRange * 1.3;
-      const radial = !target.visible || targetDist > far ? 1 : targetDist < near ? -1 : 0;
+      const radial = !seen || targetDist > far ? 1 : targetDist < near ? -1 : 0;
       intent.moveZ = radial;
-      intent.moveX = target.visible ? ai.strafeDir * (view.fireBlocked ? Math.max(cfg.strafe, 0.8) : cfg.strafe) : 0;
+      intent.moveX = seen ? ai.strafeDir * (view.fireBlocked ? Math.max(cfg.strafe, 0.8) : cfg.strafe) : 0;
       intent.sprint = radial === 1 && targetDist > cfg.maxRange * 1.5;
     }
     trackStuck(ai, view, intent.moveX !== 0 || intent.moveZ !== 0, dt);
@@ -277,7 +288,7 @@ export function thinkAi(ai: AiState, view: AiView, cfg: AiConfig, dt: number, rn
       ai.firing = !ai.firing;
       ai.burstTimer = ai.firing ? 0.9 + rng() * 0.9 : 0.6 + rng() * 0.8;
     }
-    if (target.visible && view.weaponsFree && !view.fireBlocked) {
+    if (seen && view.weaponsFree && !view.fireBlocked) {
       const inReach = targetDist < cfg.fireRange;
       intent.firePrimary = inReach && ai.firing && view.heatFrac < 0.85;
       intent.fireSecondary = inReach && targetDist > 25 && view.heatFrac < 0.6;
@@ -285,7 +296,7 @@ export function thinkAi(ai: AiState, view: AiView, cfg: AiConfig, dt: number, rn
       intent.melee = targetDist < 6;
     }
     // Occasional evasive dash.
-    if (target.visible) intent.boost = view.energyFrac > 0.5 && rng() < dt * cfg.dashRate;
+    if (seen) intent.boost = view.energyFrac > 0.5 && rng() < dt * cfg.dashRate;
   }
 
   intent.jump = ai.jumpTimer > 0;

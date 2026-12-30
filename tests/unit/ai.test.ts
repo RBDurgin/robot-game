@@ -72,6 +72,37 @@ describe("thinkAi", () => {
     expect(hidden.mode).toBe("patrol");
   });
 
+  it("sees less far in the dark and further when the target stands out", () => {
+    const spots = (z: number, sight: number) => {
+      const ai = createAiState();
+      run(ai, baseView({ target: target(z), sight }), 2);
+      return ai.mode === "engage";
+    };
+    expect(spots(90, 1)).toBe(true);
+    expect(spots(90, 0.5)).toBe(false);
+    expect(spots(50, 0.5)).toBe(true);
+    expect(spots(DEFAULT_AI.detectRange + 20, 1.25)).toBe(true);
+  });
+
+  it("loses a target that slips away in the dark, but not one within fighting range", () => {
+    const chase = (z: number, sight: number) => {
+      const ai = createAiState();
+      ai.alerted = true;
+      const view = baseView({ target: target(z), sight });
+      run(ai, view, 0.1);
+      expect(ai.mode).toBe("engage");
+      const rng = makeRng(4);
+      let fired = false;
+      for (let t = 0; t < 9; t += SIM_DT) fired ||= thinkAi(ai, view, DEFAULT_AI, SIM_DT, rng, 0).firePrimary;
+      run(ai, view, 2);
+      return { mode: ai.mode, fired };
+    };
+    expect(chase(200, 1)).toEqual({ mode: "engage", fired: true });
+    expect(chase(200, 0.5)).toEqual({ mode: "patrol", fired: false });
+    expect(chase(DEFAULT_AI.maxRange - 5, 0.35)).toEqual({ mode: "engage", fired: true });
+    expect(chase(DEFAULT_AI.loseRange + 20, 1).mode).toBe("patrol");
+  });
+
   it("engages a visible target after its reaction time, aims at it and fires", () => {
     const ai = createAiState();
     const view = baseView({ target: target(80) });

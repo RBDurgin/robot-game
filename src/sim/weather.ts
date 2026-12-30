@@ -121,6 +121,9 @@ export function rainShare(def: WorldDef, x: number, z: number): number {
   return rain;
 }
 
+/** How stormy it is at a place: `weatherAt` without the wind or the kind, for asking often. */
+export const stormAt = (fronts: readonly Front[], x: number, z: number): number => fronts.reduce((s, f) => Math.max(s, frontStrength(f, x, z)), 0);
+
 /** The weather at a place, from the fronts on the move. Overlapping fronts do not add up. */
 export function weatherAt(def: WorldDef, fronts: readonly Front[], x: number, z: number): WeatherSample {
   let storm = 0;

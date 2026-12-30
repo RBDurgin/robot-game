@@ -17,6 +17,7 @@ export class AiController {
   readonly state: AiState;
   private readonly phase = nextPhase++ % SENSE_INTERVAL;
   private targetVisible = false;
+  private sight = 1;
   private blockedAhead = false;
   private fireBlocked = false;
   /** The hostile this pilot is fighting or watching: the nearest one alive, as of the last think. */
@@ -58,6 +59,8 @@ export class AiController {
     weaponsFree: boolean,
     /** Who attacks whom on sight; with three or more sides this is not just "everyone else". */
     hostile: (a: MechEntity, b: MechEntity) => boolean,
+    /** How well one mech can see another in this light and weather (`sightScale`). */
+    sightOf: (from: MechEntity, to: MechEntity) => number,
   ): Intent {
     let target: MechEntity | null = null;
     let best = Infinity;
@@ -76,6 +79,7 @@ export class AiController {
     const eye = new Vector3(self.feet.x, self.feet.y + self.frame.height * 0.7, self.feet.z);
     if (tick % SENSE_INTERVAL === this.phase) {
       this.targetVisible = target !== null && raycastWorld(scene, eye, target.center) === null;
+      this.sight = target ? sightOf(self, target) : 1;
       // Shots pass through friends (there is no friendly fire between AI pilots), but a pilot
       // who fires through them looks wrong and wastes heat on a target it cannot see properly.
       this.fireBlocked = false;
@@ -106,6 +110,7 @@ export class AiController {
         heatFrac: self.state.heat / self.frame.heatCapacity,
         energyFrac: self.state.energy / self.frame.energyMax,
         target: target ? { center: target.center, vel: target.state.vel, visible: this.targetVisible } : null,
+        sight: this.sight,
         weaponsFree,
         blockedAhead: this.blockedAhead,
         fireBlocked: this.fireBlocked,

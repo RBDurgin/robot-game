@@ -139,6 +139,7 @@ export class Combat {
   private fireWeapon(mech: MechEntity, weapon: MountedWeapon, intent: Intent): void {
     const def = weapon.def;
     weapon.cooldown = def.cooldown;
+    mech.sinceFired = 0;
     addHeat(mech.state, mech.frame, def.heat);
     mech.visual.kickRecoil(weapon.hardpoint.id);
 
@@ -183,6 +184,7 @@ export class Combat {
     const def = weapon.def;
     const dt = 1 / 60;
     addHeat(mech.state, mech.frame, def.heat * dt);
+    mech.sinceFired = 0;
     const muzzle = mech.muzzle(weapon.hardpoint);
     const aim = this.aimDirection(muzzle, intent);
     const dir = new Vector3(aim.x, aim.y, aim.z);

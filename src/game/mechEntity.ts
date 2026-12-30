@@ -8,6 +8,7 @@ import { fitToFrame, kitOf, kitStats, kitToFrame, type Kit } from "../sim/loadou
 import type { Intent } from "../sim/intent";
 import type { Vec3 } from "../sim/math";
 import { createMechState, stepMech, type MechState } from "../sim/mech";
+import { exposureOf, type Exposure } from "../sim/visibility";
 import { clearLock, createLock, type LockState } from "../sim/weapons";
 import { MechVisual } from "../view/mechVisual";
 import type { AiController } from "./aiController";
@@ -60,6 +61,8 @@ export class MechEntity {
   meleeCooldown = 0;
   /** Lamps (the player's headlights) on: lights the way, and shows where the mech is. */
   lights = false;
+  /** Seconds since this mech last fired: muzzle flashes give it away. */
+  sinceFired = Infinity;
   /** Multiplier on damage this mech deals. */
   damageScale: number;
   /** Armor multiplier applied on top of the fitted plating (enemy tuning). */
@@ -111,6 +114,15 @@ export class MechEntity {
 
   get horizontalSpeed(): number {
     return Math.hypot(this.state.vel.x, this.state.vel.z);
+  }
+
+  /** How much this mech stands out, given how dark it is (0 by day, 1 at night). */
+  exposure(darkness: number): Exposure {
+    const s = this.state;
+    return exposureOf(
+      { lamps: this.lights, sinceFired: this.sinceFired, thrusting: s.jetting || s.boostTime > 0, heatFrac: s.heat / this.frame.heatCapacity },
+      darkness,
+    );
   }
 
   isDestroyed = (section: SectionId): boolean => this.health.sections[section].destroyed;
@@ -192,6 +204,7 @@ export class MechEntity {
     repairAll(this.health);
     this.state.energy = this.frame.energyMax;
     this.state.heat = 0;
+    this.sinceFired = Infinity;
     this.state.overheated = false;
     this.state.boostCharges = this.frame.boostCharges ?? 1;
     this.state.boostCooldown = 0;
@@ -205,6 +218,7 @@ export class MechEntity {
     const s = this.state;
     s.mobility = mobilityFor(this.health) * this.loadMobility;
     this.meleeCooldown = Math.max(0, this.meleeCooldown - dt);
+    this.sinceFired += dt;
     for (const w of this.mounted) w.cooldown = Math.max(0, w.cooldown - dt);
 
     this.prevStride = s.strideDistance;
